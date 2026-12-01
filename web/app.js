@@ -23,6 +23,7 @@ const state = {
   busy: {},              // keyed spinner flags, e.g. { "planner": true }
   editing: {},           // "goal:3" / "milestone:7" / "step:12" -> true
   adding: {},            // "goal" / "milestone:3" / "step:7" -> true
+  maps: {},              // "goal:3" -> saved-map summary, for the indicators
   proposal: null,        // pending agent suggestion awaiting apply
   review: null,          // coach output
 };
@@ -99,12 +100,68 @@ function formGet(form, name) {
 /* --- data loading -------------------------------------------------------- */
 
 async function loadBoard() {
-  const [goals, agentStatus] = await Promise.all([
+  const [goals, agentStatus, maps] = await Promise.all([
     api("/api/goals"),
     api("/api/agents/status"),
+    api("/api/mindmaps"),
   ]);
   state.goals = goals;
   state.agentStatus = agentStatus;
+  state.maps = indexMaps(maps);
+}
+
+function indexMaps(summaries) {
+  const byKey = {};
+  (summaries || []).forEach((m) => { byKey[`${m.entity_type}:${m.entity_id}`] = m; });
+  return byKey;
+}
+
+function hasMap(kind, id) {
+  return Boolean(state.maps[`${kind}:${id}`]);
+}
+
+/* A map button that reads "Map" or "Map ✓" depending on whether one is saved. */
+function mapButton(kind, id, extraClass = "small") {
+  const saved = hasMap(kind, id);
+  const nodes = saved ? state.maps[`${kind}:${id}`].node_count : 0;
+  return `<button class="btn ${extraClass}${saved ? " map-on" : ""}"
+          data-action="open-map" data-kind="${kind}" data-id="${id}"
+          title="${saved ? `Mind map with ${nodes} node(s)` : "Draw a mind map"}">
+    Map${saved ? " \u2713" : ""}
+  </button>`;
+}
+
+/* The starter shape a new map is built from, so it opens with the work
+   already laid out instead of a blank canvas. */
+function mapSeed(kind, id) {
+  const goal = currentGoal();
+  if (!goal) return [];
+
+  if (kind === "goal") {
+    return goal.milestones.map((m) => ({
+      text: m.title,
+      children: m.steps.map((s) => ({ text: s.title })),
+    }));
+  }
+  if (kind === "milestone") {
+    const milestone = goal.milestones.find((m) => m.id === id);
+    return milestone ? milestone.steps.map((s) => ({ text: s.title })) : [];
+  }
+  const step = goal.milestones.flatMap((m) => m.steps).find((s) => s.id === id);
+  // A step is a single task: seed it with its own description as one branch.
+  return step && step.description ? [{ text: step.description }] : [];
+}
+
+function mapLabel(kind, id) {
+  const goal = currentGoal();
+  if (!goal) return "";
+  if (kind === "goal") return goal.title;
+  if (kind === "milestone") {
+    const m = goal.milestones.find((x) => x.id === id);
+    return m ? m.title : "";
+  }
+  const step = goal.milestones.flatMap((m) => m.steps).find((s) => s.id === id);
+  return step ? step.title : "";
 }
 
 function applyGoal(goal) {
@@ -316,6 +373,7 @@ function renderGoal() {
             ${goal.description ? `<p class="muted" style="margin-top:6px">${esc(goal.description)}</p>` : ""}
           </div>
           <div style="display:flex;gap:8px">
+            ${mapButton("goal", goal.id)}
             <button class="btn small" data-action="edit-goal" data-id="${goal.id}">Edit</button>
             <button class="btn small danger" data-action="delete-goal" data-id="${goal.id}">Delete</button>
           </div>
@@ -370,6 +428,7 @@ function milestoneBlock(milestone) {
         </div>
         <div class="step-actions">
           ${statusSelect("milestone", milestone.id, milestone.status)}
+          ${mapButton("milestone", milestone.id, "ghost small")}
           <button class="btn ghost small" data-action="edit-milestone" data-id="${milestone.id}" title="Edit milestone">Edit</button>
           <button class="btn ghost small danger" data-action="delete-milestone" data-id="${milestone.id}" title="Delete milestone">&times;</button>
         </div>
@@ -402,6 +461,7 @@ function stepRow(step) {
       </div>
       <div class="step-actions">
         ${statusSelect("step", step.id, step.status)}
+        ${mapButton("step", step.id, "ghost small")}
         <button class="btn ghost small" data-action="edit-step" data-id="${step.id}" title="Edit step">Edit</button>
         <button class="btn ghost small danger" data-action="delete-step" data-id="${step.id}" title="Delete step">&times;</button>
       </div>
@@ -710,6 +770,30 @@ const actions = {
   },
 
   "dismiss-review": () => { state.review = null; render(); },
+
+  "open-map": (el) => {
+    const kind = el.dataset.kind;
+    const id = Number(el.dataset.id);
+    guard("", async () => {
+      await window.MindMap.open({
+        entityType: kind,
+        entityId: id,
+        label: mapLabel(kind, id) || "Untitled",
+        seed: mapSeed(kind, id),
+        api,
+        onSaved: (saved) => {
+          state.maps[`${kind}:${id}`] = {
+            entity_type: kind,
+            entity_id: id,
+            title: saved.title,
+            node_count: saved.canvas.nodes.length,
+            updated_at: saved.updated_at,
+          };
+          render();
+        },
+      });
+    });
+  },
 
   "toggle-proposal": (el) => {
     const items = state.proposal.kind === "plan" ? state.proposal.milestones : state.proposal.steps;

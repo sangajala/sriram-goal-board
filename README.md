@@ -1,11 +1,13 @@
 # Goal Board
 
-A personal goal tracker with AI agents. Sign in, add your goals, break each one
-into milestones, break each milestone into steps, and track status as you go.
-Everything is stored in a local SQLite file on your own machine.
+A personal goal tracker with AI agents and mind maps. Sign in, add your goals,
+break each one into milestones, break each milestone into steps, and track
+status as you go. Any item can also carry a mind map for sketching out the work
+visually. Everything is stored in a local SQLite file on your own machine.
 
 ```
 Goal  ──▶  Milestone  ──▶  Step (title · description · status)
+  └─────────────┴──────────────┴──▶  optional mind map
 ```
 
 ## Quick start
@@ -58,6 +60,38 @@ Agents ask Claude for a JSON object against a fixed schema
 parseable. If the API call fails for any reason — no key, no network, a
 refusal — the request degrades to the offline planner instead of erroring.
 
+## Mind maps
+
+Every goal, milestone, and step has a **Map** button. It opens a canvas where
+you lay the work out visually: nodes you can drag, rename, colour, and connect.
+One map per item, saved on demand.
+
+A new map is not blank. It is seeded from whatever the item already contains, so
+opening a map on a goal gives you its milestones as branches with their steps
+hanging off them, ready to rearrange. A step's map is seeded from its
+description. Once saved, reopening loads your saved map rather than re-seeding.
+
+| Action | How |
+|---|---|
+| Select a node | Click it |
+| Move a node | Drag it |
+| Rename | Double-click, or select and press **Rename** |
+| Add below | Select a parent, then **+ Child** (or press `Tab`) |
+| Add alongside | Select a node, then **+ Sibling** (or press `Enter`) |
+| Unattached node | **+ Loose node** |
+| Connect two nodes | Select one, press **Connect**, then click the other |
+| Recolour | Select, then **Colour** to cycle |
+| Delete a branch | Select, then **Delete branch** (or press `Delete`) - takes its descendants with it |
+| Re-lay out | **Tidy up**, which arranges everything as a tree by depth |
+
+Nothing is written until you press **Save**; closing with unsaved changes asks
+first. A **Map ✓** button means that item already has a saved map. Deleting a
+goal, milestone, or step deletes the maps beneath it.
+
+The canvas is stored as one JSON document per item, validated on save: node
+ids must be unique, every connection must join two existing nodes, and a map
+is capped at 300 nodes and 600 connections.
+
 ## Configuration
 
 All optional; see [`.env.example`](.env.example).
@@ -93,10 +127,13 @@ app/
     client.py        one structured JSON request to the Messages API
     registry.py      the three agents: prompts and JSON schemas
     fallback.py      offline stand-ins used when Claude is unavailable
+  routers/
+    mindmaps.py      load, save, and delete a mind map for any item
 web/
   index.html         app shell
   styles.css         light and dark theme
-  app.js             the whole UI; no build step, no framework
+  app.js             the board and goal UI; no build step, no framework
+  mindmap.js         the mind map editor (draggable SVG canvas)
 scripts/
   init_db.py         one-off schema creation, local or remote
 tests/               pytest suite over the HTTP API and the agent layer
@@ -119,7 +156,8 @@ violation as a bare `ValueError` rather than `sqlite3.IntegrityError`. The
 adapter normalises both, so the test suite exercises the same row and error
 types that production uses.
 
-Tables are `users`, `goals`, `milestones`, `steps`, and `agent_runs`. Deleting
+Tables are `users`, `goals`, `milestones`, `steps`, `agent_runs`, and
+`mind_maps`. Deleting
 a goal removes its milestones and steps explicitly rather than relying on
 `ON DELETE CASCADE`, because a remote server does not honour a client
 connection's `PRAGMA foreign_keys`.
@@ -161,7 +199,10 @@ GOALBOARD_SECRET_KEY='unused-for-this-command' \
 ./.venv/bin/python -m scripts.init_db
 ```
 
-It prints the tables it created. Re-running it is harmless.
+It prints the tables it created. Re-running it is harmless - and it is how you
+pick up new tables, so **run it again after pulling a change that adds one**
+(the `mind_maps` table, for instance). Only local SQLite creates tables
+automatically at startup; `GOALBOARD_AUTO_INIT` is off for Turso.
 
 ### 3. Generate a session signing key
 
@@ -239,8 +280,9 @@ GOALBOARD_TEST_BACKEND=libsql ./.venv/bin/python -m pytest tests -q  # libSQL dr
 
 The suite covers the API end to end against a temporary database: auth,
 the goal/milestone/step flow, progress maths, cascade deletes, cross-account
-isolation, both agent paths (Claude mocked and offline), and the exact request
-body sent to the Messages API.
+isolation, mind map save/load with its validation and cleanup rules, both agent
+paths (Claude mocked and offline), and the exact request body sent to the
+Messages API.
 
 Run it both ways before deploying. The `libsql` run uses the same driver Turso
 uses, against a local file, so it catches driver differences without needing a
@@ -264,7 +306,13 @@ Interactive docs at <http://127.0.0.1:8000/docs> while the server is running.
 | `POST` | `/api/agents/plan` · `/api/agents/plan/apply` | Planner preview · accept |
 | `POST` | `/api/agents/breakdown` · `/api/agents/breakdown/apply` | Breakdown preview · accept |
 | `POST` | `/api/agents/coach` | Coach review |
+| `GET` | `/api/mindmaps` | Every saved mind map, newest first |
+| `GET` | `/api/mindmaps/{type}/{id}` | One item's map, or an empty canvas |
+| `PUT` | `/api/mindmaps/{type}/{id}` | Save (create or replace) a map |
+| `DELETE` | `/api/mindmaps/{type}/{id}` | Delete a map |
 
 `PATCH` endpoints accept partial updates; fields you leave out keep their
 current values. Status is one of `not_started`, `in_progress`, `blocked`,
 `done`.
+
+`{type}` in the mind map routes is `goal`, `milestone`, or `step`.

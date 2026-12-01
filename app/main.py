@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import AUTO_INIT_DB, MODEL, WEB_DIR
 from .agents.client import ai_enabled
 from .db import backend_name, init_db
-from .routers import agents, auth, board
+from .routers import agents, auth, board, mindmaps
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("goalboard")
@@ -40,6 +40,7 @@ app = FastAPI(
 app.include_router(auth.router)
 app.include_router(board.router)
 app.include_router(agents.router)
+app.include_router(mindmaps.router)
 
 
 @app.get("/api/health", tags=["meta"])

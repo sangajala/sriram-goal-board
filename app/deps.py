@@ -66,6 +66,26 @@ def owned_step(conn: Connection, step_id: int, user_id: int) -> Row:
     return row
 
 
+def owned_entity(
+    conn: Connection, entity_type: str, entity_id: int, user_id: int
+) -> Row:
+    """Resolve a goal, milestone, or step the user owns.
+
+    Mind maps attach to any of the three, so they are looked up
+    polymorphically; a type we do not recognise is a client error.
+    """
+    lookup = {
+        "goal": owned_goal,
+        "milestone": owned_milestone,
+        "step": owned_step,
+    }.get(entity_type)
+    if lookup is None:
+        # Literal 422 rather than the status constant, whose name differs
+        # across Starlette versions.
+        raise HTTPException(422, "entity_type must be one of: goal, milestone, step")
+    return lookup(conn, entity_id, user_id)
+
+
 def next_position(conn: Connection, table: str, column: str, parent_id: int) -> int:
     if table not in {"goals", "milestones", "steps"}:  # guard against injection
         raise ValueError(f"unexpected table {table!r}")

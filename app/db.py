@@ -83,10 +83,25 @@ SCHEMA_STATEMENTS = [
         created_at TEXT NOT NULL
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS mind_maps (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        entity_type TEXT NOT NULL,
+        entity_id   INTEGER NOT NULL,
+        title       TEXT NOT NULL DEFAULT '',
+        data        TEXT NOT NULL,
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL,
+        UNIQUE (entity_type, entity_id)
+    )
+    """,
     "CREATE INDEX IF NOT EXISTS idx_goals_user ON goals(user_id)",
     "CREATE INDEX IF NOT EXISTS idx_milestones_goal ON milestones(goal_id)",
     "CREATE INDEX IF NOT EXISTS idx_steps_milestone ON steps(milestone_id)",
     "CREATE INDEX IF NOT EXISTS idx_agent_runs_user ON agent_runs(user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_mind_maps_user ON mind_maps(user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_mind_maps_entity ON mind_maps(entity_type, entity_id)",
 ]
 
 

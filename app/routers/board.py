@@ -98,6 +98,23 @@ def update_goal(goal_id: int, body: GoalUpdate, user: Row = CurrentUser) -> Goal
 def delete_goal(goal_id: int, user: Row = CurrentUser) -> Response:
     with transaction() as conn:
         owned_goal(conn, goal_id, int(user["id"]))
+        # Mind maps attach polymorphically, so no foreign key covers them.
+        # They must go before the rows their subqueries read.
+        conn.execute(
+            "DELETE FROM mind_maps WHERE entity_type = 'step' AND entity_id IN "
+            "(SELECT s.id FROM steps s JOIN milestones m ON m.id = s.milestone_id "
+            " WHERE m.goal_id = ?)",
+            (goal_id,),
+        )
+        conn.execute(
+            "DELETE FROM mind_maps WHERE entity_type = 'milestone' AND entity_id IN "
+            "(SELECT id FROM milestones WHERE goal_id = ?)",
+            (goal_id,),
+        )
+        conn.execute(
+            "DELETE FROM mind_maps WHERE entity_type = 'goal' AND entity_id = ?",
+            (goal_id,),
+        )
         # Deleted explicitly rather than relying on ON DELETE CASCADE: a
         # remote libSQL server will not honour this connection's
         # PRAGMA foreign_keys setting.
@@ -170,6 +187,15 @@ def update_milestone(
 def delete_milestone(milestone_id: int, user: Row = CurrentUser) -> Response:
     with transaction() as conn:
         owned_milestone(conn, milestone_id, int(user["id"]))
+        conn.execute(
+            "DELETE FROM mind_maps WHERE entity_type = 'step' AND entity_id IN "
+            "(SELECT id FROM steps WHERE milestone_id = ?)",
+            (milestone_id,),
+        )
+        conn.execute(
+            "DELETE FROM mind_maps WHERE entity_type = 'milestone' AND entity_id = ?",
+            (milestone_id,),
+        )
         conn.execute("DELETE FROM steps WHERE milestone_id = ?", (milestone_id,))
         conn.execute("DELETE FROM milestones WHERE id = ?", (milestone_id,))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -224,5 +250,9 @@ def update_step(step_id: int, body: StepUpdate, user: Row = CurrentUser) -> Goal
 def delete_step(step_id: int, user: Row = CurrentUser) -> Response:
     with transaction() as conn:
         owned_step(conn, step_id, int(user["id"]))
+        conn.execute(
+            "DELETE FROM mind_maps WHERE entity_type = 'step' AND entity_id = ?",
+            (step_id,),
+        )
         conn.execute("DELETE FROM steps WHERE id = ?", (step_id,))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
