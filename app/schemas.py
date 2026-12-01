@@ -1,0 +1,187 @@
+"""Request/response models."""
+
+from __future__ import annotations
+
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+Status = Literal["not_started", "in_progress", "blocked", "done"]
+STATUSES = ("not_started", "in_progress", "blocked", "done")
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    name: str = Field(min_length=1, max_length=120)
+    password: str = Field(min_length=8, max_length=200)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=200)
+
+
+class UserOut(BaseModel):
+    id: int
+    email: str
+    name: str
+
+
+class AuthResponse(BaseModel):
+    token: str
+    user: UserOut
+
+
+class _Titled(BaseModel):
+    @field_validator("title", mode="before", check_fields=False)
+    @classmethod
+    def _strip_title(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class GoalCreate(_Titled):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = ""
+    target_date: Optional[str] = None
+    status: Status = "not_started"
+
+
+class GoalUpdate(_Titled):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    description: Optional[str] = None
+    target_date: Optional[str] = None
+    status: Optional[Status] = None
+    position: Optional[int] = None
+
+
+class MilestoneCreate(_Titled):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = ""
+    due_date: Optional[str] = None
+    status: Status = "not_started"
+
+
+class MilestoneUpdate(_Titled):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    description: Optional[str] = None
+    due_date: Optional[str] = None
+    status: Optional[Status] = None
+    position: Optional[int] = None
+
+
+class StepCreate(_Titled):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = ""
+    status: Status = "not_started"
+
+
+class StepUpdate(_Titled):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    description: Optional[str] = None
+    status: Optional[Status] = None
+    position: Optional[int] = None
+
+
+class StepOut(BaseModel):
+    id: int
+    milestone_id: int
+    title: str
+    description: str
+    status: str
+    position: int
+
+
+class MilestoneOut(BaseModel):
+    id: int
+    goal_id: int
+    title: str
+    description: str
+    status: str
+    due_date: Optional[str]
+    position: int
+    steps: List[StepOut] = []
+
+
+class GoalOut(BaseModel):
+    id: int
+    title: str
+    description: str
+    status: str
+    target_date: Optional[str]
+    position: int
+    milestone_count: int = 0
+    step_count: int = 0
+    done_step_count: int = 0
+    progress: int = 0
+    milestones: List[MilestoneOut] = []
+
+
+# --- Agent payloads ---------------------------------------------------------
+
+
+class AgentStatus(BaseModel):
+    ai_enabled: bool
+    model: str
+    agents: List[dict]
+
+
+class PlanRequest(BaseModel):
+    goal_id: int
+    notes: str = ""
+    milestone_count: int = Field(default=4, ge=2, le=8)
+
+
+class PlannedStep(_Titled):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = ""
+
+
+class PlannedMilestone(_Titled):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = ""
+    steps: List[PlannedStep] = []
+
+
+class PlanResponse(BaseModel):
+    source: str
+    rationale: str = ""
+    milestones: List[PlannedMilestone] = []
+
+
+class PlanApplyRequest(BaseModel):
+    goal_id: int
+    milestones: List[PlannedMilestone]
+
+
+class BreakdownRequest(BaseModel):
+    milestone_id: int
+    notes: str = ""
+    step_count: int = Field(default=4, ge=2, le=10)
+
+
+class BreakdownResponse(BaseModel):
+    source: str
+    rationale: str = ""
+    steps: List[PlannedStep] = []
+
+
+class BreakdownApplyRequest(BaseModel):
+    milestone_id: int
+    steps: List[PlannedStep]
+
+
+class CoachRequest(BaseModel):
+    goal_id: int
+    question: str = ""
+
+
+class NextAction(BaseModel):
+    title: str
+    why: str = ""
+
+
+class CoachResponse(BaseModel):
+    source: str
+    summary: str = ""
+    risks: List[str] = []
+    next_actions: List[NextAction] = []
