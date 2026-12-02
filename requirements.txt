@@ -1,0 +1,12 @@
+# Runtime dependencies. Vercel installs these into the function bundle, so
+# keep test-only packages in requirements-dev.txt.
+fastapi>=0.115
+anthropic>=1.0
+email-validator>=2.0
+
+# Remote storage (Turso / libSQL). Unused when running on a local SQLite file,
+# but imported lazily so it costs nothing there.
+libsql>=0.1.11
+
+# Local dev server only; Vercel runs the ASGI app itself.
+uvicorn[standard]>=0.30
